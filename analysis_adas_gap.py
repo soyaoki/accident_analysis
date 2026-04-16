@@ -36,8 +36,8 @@ ORANGE  = "#e67e22"
 # データ読み込み
 # ==================================================================
 print("データ読み込み中...")
-honhyo  = pd.read_csv("data/honhyo_2024.csv", encoding="shift_jis")
-hojuhyo = pd.read_csv("data/hojuhyo_2024.csv", encoding="shift_jis")
+honhyo  = pd.read_csv("data/2024/honhyo_2024.csv", encoding="shift_jis")
+hojuhyo = pd.read_csv("data/2024/hojuhyo_2024.csv", encoding="shift_jis")
 print(f"本票: {len(honhyo):,}件, 補充票: {len(hojuhyo):,}件")
 
 # コードマッピング
@@ -240,10 +240,14 @@ plt.close()
 print("Step2図 保存完了")
 
 # ==================================================================
-# Step 3: ADASカバレッジ推定
-# シナリオ別サポカー vs 非サポカーの死亡率差 + 統計検定
+# Step 3: シナリオ別死亡率パターン（記述統計）
+# サポカー vs 非サポカーの死亡率差を記述する
+# ※ この差の解釈には限界がある：
+#   「差が正」 = 残存バイアス仮説と整合するが、交絡・走行環境の差でも生じる
+#   「差がゼロ」= AEBが機能していないとも、AEBが重篤も防いでいるとも解釈できる
+#   横断面データからはADASカバレッジを直接測ることはできない
 # ==================================================================
-print("\n=== Step 3: ADASカバレッジ推定 ===")
+print("\n=== Step 3: シナリオ別死亡率パターン（記述） ===")
 
 from scipy.stats import norm as sp_norm
 
@@ -305,29 +309,23 @@ for keitai in keitai_order:
 
 adas_df = pd.DataFrame(adas_results)
 
-# 解釈ラベル付与
-# 差(sap-non) > 0 → サポカーで死亡率高 = 残存バイアス大 = そのシナリオのADASは軽症抑制中
-# 差(sap-non) < 0 → サポカーで死亡率低 = ADASが致死的事故を抑制できている可能性
-# ただし交絡があるため"可能性"表現にとどめる
-adas_df["ADAS評価"] = adas_df["差(sap-non)"].apply(
-    lambda d: "残存バイアス強（軽症を抑制済）" if d > 1.0 else
-              ("残存バイアス中" if d > 0 else "死亡率差なし/逆転")
-)
-
-print("\nシナリオ別 ADAS死亡率差 (サポカー - 非サポカー):")
-print(adas_df[["scenario","dr_sap","dr_non","差(sap-non)","p値","Cohen_h","ADAS評価"]]
+print("\nシナリオ別 サポカー/非サポカー死亡率（記述）:")
+print(adas_df[["scenario","n_sap","n_non","dr_sap","dr_non","差(sap-non)","p値","Cohen_h"]]
       .sort_values("差(sap-non)", ascending=False)
       .to_string(index=False))
 
-# 図: Step3 ADASカバレッジ
+# 図: Step3 シナリオ別死亡率パターン
 fig, ax = plt.subplots(figsize=(14, 7))
-ax.set_title("Step 3: シナリオ別 ADASカバレッジ推定\n（サポカー死亡率 - 非サポカー死亡率、正=残存バイアス強）",
-             fontsize=13, fontweight="bold")
+ax.set_title("Step 3: シナリオ別 サポカーと非サポカーの死亡率差（記述統計）\n"
+             "※ この差からADASカバレッジを直接読むことはできない（横断面データの限界）",
+             fontsize=12, fontweight="bold")
 
 adas_sorted = adas_df.sort_values("差(sap-non)", ascending=True)
-colors_bar = [C_GAP if d > 0 else C_COVER for d in adas_sorted["差(sap-non)"]]
+# 差の大きさに応じた色（解釈ではなく大きさの可視化）
+colors_bar = [DARK if abs(d) < 0.5 else (C_GAP if d > 0 else C_COVER)
+              for d in adas_sorted["差(sap-non)"]]
 bars = ax.barh(adas_sorted["scenario"], adas_sorted["差(sap-non)"],
-               color=colors_bar, edgecolor="white", height=0.7)
+               color=colors_bar, edgecolor="white", height=0.7, alpha=0.8)
 
 # p値マーク
 for bar, (_, row) in zip(bars, adas_sorted.iterrows()):
@@ -344,193 +342,163 @@ for bar, (_, row) in zip(bars, adas_sorted.iterrows()):
                 fontsize=10, color=DARK, fontweight="bold")
 
 ax.axvline(0, color=DARK, linewidth=1.2)
-ax.set_xlabel("死亡率差 (サポカー - 非サポカー、%pt)", fontsize=11)
+ax.set_xlabel("死亡率差 (サポカー - 非サポカー、%pt)\n"
+              "正 = サポカーの死亡率が高い / 負 = サポカーの死亡率が低い", fontsize=10)
 ax.set_ylabel("")
 ax.tick_params(axis="y", labelsize=9)
 ax.grid(axis="x", alpha=0.3)
 
-# 注釈
-ax.text(ax.get_xlim()[1]*0.95, len(adas_sorted)-0.5,
-        "右（+）= 残存バイアス強\n(軽微事故をADASが抑制済)",
-        fontsize=8, color=C_GAP, ha="right", va="top")
-ax.text(ax.get_xlim()[0]*0.95, 0.5,
-        "左（−）= 死亡率逆転\n(解釈に注意)",
-        fontsize=8, color=C_COVER, ha="left", va="bottom")
+# 注釈（解釈の限界を明示）
+ax.text(0.99, 0.98,
+        "【解釈の限界】\n"
+        "差が正 ← 残存バイアス仮説と整合するが交絡でも生じる\n"
+        "差がゼロ ← AEB不作動とも、AEBが完全に防いでいるとも読める\n"
+        "このデータ単独でADASカバレッジは測定できない",
+        transform=ax.transAxes, fontsize=7.5, va="top", ha="right",
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="#fff3cd",
+                  edgecolor=ORANGE, alpha=0.9))
 
 plt.tight_layout()
-plt.savefig(f"{OUT}/step3_adas_coverage.png", dpi=150, bbox_inches="tight")
+plt.savefig(f"{OUT}/step3_death_rate_pattern.png", dpi=150, bbox_inches="tight")
 plt.close()
 print("Step3図 保存完了")
 
 # ==================================================================
-# Step 4: 介入空白ゾーンの特定
-# 優先度高（Step2）× 残存バイアス弱（Step3）= 介入が届いていない
+# Step 4: 優先介入シナリオの特定（死亡負担ベース）
+# Step1・2 の負担分析の結果を整理する
+# ADASカバレッジとの掛け合わせはしない（横断面データでは測定不可）
 # ==================================================================
-print("\n=== Step 4: 介入空白ゾーンの特定 ===")
+print("\n=== Step 4: 優先介入シナリオ（死亡負担ベース） ===")
 
-# Step2のburdenとStep3のadas_dfをシナリオキーでjoin
-merged = burden.merge(adas_df[["scenario","dr_sap","dr_non","差(sap-non)","p値","Cohen_h","ADAS評価"]],
-                      on="scenario", how="inner")
-merged["B死亡率_pct"] = merged["B死亡率"] * 100
+# Step2 の burden データを死亡負担順に整理
+# 指標: B死亡件数（絶対数）と B死亡率（致死性）
+burden_sorted = burden[burden["件数"] >= 30].copy()
+burden_sorted["B死亡率_pct"] = burden_sorted["B死亡率"] * 100
+burden_sorted = burden_sorted.sort_values("B死亡件数", ascending=False)
 
-# 優先度スコア: B死亡件数（全体でのシナリオ重み）
-merged["priority_score"] = merged["B死亡件数"]
-
-# 残存バイアス強度: 差(sap-non) が大きいほど軽微事故を抑制済 → 深刻な「残り」は少ない
-# 差が小さい or 負 = ADASが重篤事故を防げていない or ギャップが顕在
-
-# 介入空白スコア: 優先度高 × 死亡率差が小さい/負
-# = priority_score × (1 - 正規化した差)
-max_diff = merged["差(sap-non)"].max()
-min_diff = merged["差(sap-non)"].min()
-merged["ギャップスコア"] = merged["priority_score"] * (
-    1 - (merged["差(sap-non)"] - min_diff) / (max_diff - min_diff + 1e-9)
-)
-
-merged_sorted = merged.sort_values("ギャップスコア", ascending=False)
-print("\n介入空白スコア Top10:")
-print(merged_sorted[["scenario","B死亡件数","B死亡率_pct","dr_sap","dr_non","差(sap-non)","ギャップスコア"]]
+print("\n優先介入シナリオ（B死亡件数順）:")
+print(burden_sorted[["scenario","件数","B死亡件数","B死亡率_pct"]]
       .head(10).to_string(index=False))
 
-# 図: Step4 ギャップゾーン散布図
-fig, ax = plt.subplots(figsize=(12, 8))
-ax.set_title("Step 4: 介入空白ゾーンの特定\n（横軸: B死亡件数、縦軸: サポカー-非サポカー死亡率差）",
-             fontsize=13, fontweight="bold")
+# Step3 の死亡率差を参考情報として結合（解釈ラベルなし）
+merged = burden_sorted.merge(
+    adas_df[["scenario","dr_sap","dr_non","差(sap-non)","p値","Cohen_h"]],
+    on="scenario", how="left"
+)
+merged_sorted = merged.copy()  # 後続コードの互換性のため
 
+# 図: Step4 優先介入シナリオ（水平バーチャート）
 colors_s = {"人対車両": "#e74c3c", "車両相互": "#2980b9", "車両単独": "#27ae60"}
-markers_s = {"昼": "o", "夜": "^"}
 
-for _, row in merged.iterrows():
-    col = colors_s.get(row["類型_l"], GRAY)
-    mk  = markers_s.get(row["昼夜_l"], "s")
-    sz  = max(40, min(600, row["B死亡件数"] * 8))
-    ax.scatter(row["B死亡件数"], row["差(sap-non)"],
-               c=col, marker=mk, s=sz, alpha=0.8, edgecolors="white", linewidths=0.8)
-    ax.annotate(
-        row["scenario"].replace("×", "\n×"),
-        (row["B死亡件数"], row["差(sap-non)"]),
-        fontsize=7, ha="center", va="top",
-        xytext=(0, -8), textcoords="offset points"
-    )
+top_n = burden_sorted.head(8)
 
-# 象限ライン
-ax.axhline(0, color=DARK, linewidth=1.5, linestyle="--")
-cnt_median = merged["B死亡件数"].median()
-ax.axvline(cnt_median, color=GRAY, linewidth=1, linestyle="--", alpha=0.5)
+fig, axes = plt.subplots(1, 2, figsize=(16, 7))
+fig.suptitle("Step 4: 優先介入シナリオ（死亡負担ベース）",
+             fontsize=14, fontweight="bold")
 
-# 介入空白ゾーンハイライト
-xlim = ax.get_xlim()
-ylim = ax.get_ylim()
-ax.fill_betweenx([ylim[0], 0], [cnt_median, cnt_median], [xlim[1], xlim[1]],
-                  alpha=0.06, color=C_GAP)
-ax.text(xlim[1]*0.98, ylim[0]*0.9,
-        "介入空白ゾーン\n（死亡多×ADASで差なし）",
-        fontsize=9, color=C_GAP, ha="right", va="bottom", fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="#fdecea", edgecolor=C_GAP, alpha=0.9))
+# 左: B死亡件数
+ax = axes[0]
+bar_colors = [colors_s.get(r["類型_l"], GRAY) for _, r in top_n.iterrows()]
+bars = ax.barh(top_n["scenario"][::-1], top_n["B死亡件数"][::-1],
+               color=bar_colors[::-1], edgecolor="white", height=0.7)
+for bar, val in zip(bars, top_n["B死亡件数"][::-1]):
+    ax.text(bar.get_width() + 3, bar.get_y() + bar.get_height()/2,
+            f"{val:.0f}件", va="center", fontsize=9, fontweight="bold")
+ax.set_title("(A) B死亡件数（絶対数）", fontsize=12)
+ax.set_xlabel("相手B死亡件数（全体）", fontsize=10)
+ax.grid(axis="x", alpha=0.3)
+ax.set_xlim(0, top_n["B死亡件数"].max() * 1.2)
 
-ax.set_xlabel("シナリオ別 B死亡件数（全体）", fontsize=11)
-ax.set_ylabel("死亡率差（サポカー - 非サポカー、%pt）\n正 = 残存バイアス強 / 負 = 死亡率逆転", fontsize=10)
-ax.grid(alpha=0.2)
+# 右: B死亡率
+ax2 = axes[1]
+bars2 = ax2.barh(top_n["scenario"][::-1], top_n["B死亡率_pct"][::-1],
+                 color=bar_colors[::-1], edgecolor="white", height=0.7, alpha=0.8)
+for bar, val in zip(bars2, top_n["B死亡率_pct"][::-1]):
+    ax2.text(bar.get_width() + 0.05, bar.get_y() + bar.get_height()/2,
+             f"{val:.2f}%", va="center", fontsize=9)
+ax2.set_title("(B) B死亡率（致死性）", fontsize=12)
+ax2.set_xlabel("相手B死亡率（%）", fontsize=10)
+ax2.grid(axis="x", alpha=0.3)
 
-legend_elems = [
-    mpatches.Patch(color=colors_s["人対車両"], label="人対車両（歩行者）"),
-    mpatches.Patch(color=colors_s["車両相互"], label="車両相互"),
-    mpatches.Patch(color=colors_s["車両単独"], label="車両単独"),
-    plt.scatter([], [], marker="o", color=GRAY, label="昼"),
-    plt.scatter([], [], marker="^", color=GRAY, label="夜"),
-]
-ax.legend(handles=legend_elems, fontsize=9, loc="upper left")
+legend_e = [mpatches.Patch(color=colors_s[k], label=k) for k in colors_s]
+axes[0].legend(handles=legend_e, fontsize=8, loc="lower right")
 
 plt.tight_layout()
-plt.savefig(f"{OUT}/step4_gap_zone.png", dpi=150, bbox_inches="tight")
+plt.savefig(f"{OUT}/step4_priority_scenarios.png", dpi=150, bbox_inches="tight")
 plt.close()
 print("Step4図 保存完了")
 
 # ==================================================================
 # Step 5: 介入手段マッピング（定性整理）
+# 死亡負担 Top シナリオへの対応策
 # ==================================================================
 print("\n=== Step 5: 介入手段マッピング ===")
 
-# 上位ギャップシナリオへの介入提案テーブル
-gap_top = merged_sorted.head(6)
-print("\n介入空白 Top6 + 対応策:")
-for _, row in gap_top.iterrows():
-    print(f"  {row['scenario']}: B死亡{row['B死亡件数']:.0f}件, 差{row['差(sap-non)']:.2f}%pt")
+priority_top6 = burden_sorted.head(6)
+print("\n優先介入 Top6 + 対応策:")
+for _, row in priority_top6.iterrows():
+    print(f"  {row['scenario']}: B死亡{row['B死亡件数']:.0f}件 / B死亡率{row['B死亡率_pct']:.2f}%")
 
-# 図: Step5 介入マッピング (サマリー図)
-fig, axes = plt.subplots(1, 2, figsize=(18, 8))
-fig.suptitle("Step 5: 介入優先度マップ ― ADASカバレッジ × 死亡負担",
-             fontsize=14, fontweight="bold")
-
-# --- 左パネル: バブルチャート（最終統合）---
-ax = axes[0]
-ax.set_title("(A) 介入空白ゾーンの総合マップ\n（バブルサイズ = B死亡件数）", fontsize=12)
-
-for _, row in merged.iterrows():
-    col = colors_s.get(row["類型_l"], GRAY)
-    mk  = markers_s.get(row["昼夜_l"], "s")
-    sz  = max(40, min(800, row["B死亡件数"] * 8))
-    ax.scatter(row["B死亡率_pct"], row["差(sap-non)"],
-               c=col, marker=mk, s=sz, alpha=0.8, edgecolors="white", linewidths=0.8)
-    ax.annotate(
-        row["scenario"].replace("×", "\n×"),
-        (row["B死亡率_pct"], row["差(sap-non)"]),
-        fontsize=6.5, ha="center", va="top",
-        xytext=(0, -6), textcoords="offset points"
-    )
-
-ax.axhline(0, color=DARK, linewidth=1.5, linestyle="--")
-xlim = ax.get_xlim()
-ylim = ax.get_ylim()
-dr_median = merged["B死亡率_pct"].median()
-ax.axvline(dr_median, color=GRAY, linewidth=1, linestyle="--", alpha=0.5)
-
-ax.fill_betweenx([ylim[0], 0], [dr_median, dr_median], [xlim[1], xlim[1]],
-                  alpha=0.07, color=C_GAP)
-ax.text(xlim[1]*0.98, ylim[0]*0.9, "最重要\n介入空白",
-        fontsize=9, color=C_GAP, ha="right", va="bottom", fontweight="bold")
-
-ax.set_xlabel("全体でのB死亡率 (%)", fontsize=11)
-ax.set_ylabel("死亡率差（サポカー - 非サポカー、%pt）", fontsize=10)
-ax.grid(alpha=0.2)
-legend_e = [
-    mpatches.Patch(color=colors_s["人対車両"], label="人対車両（歩行者）"),
-    mpatches.Patch(color=colors_s["車両相互"], label="車両相互"),
-    mpatches.Patch(color=colors_s["車両単独"], label="車両単独"),
-    plt.scatter([], [], marker="o", color=GRAY, label="昼"),
-    plt.scatter([], [], marker="^", color=GRAY, label="夜"),
-]
-ax.legend(handles=legend_e, fontsize=8, loc="upper left")
-
-# --- 右パネル: 介入優先度テーブル ---
-ax2 = axes[1]
-ax2.axis("off")
-ax2.set_title("(B) 介入優先度と対応策（上位シナリオ）", fontsize=12)
-
-# 介入策テキスト
+# 介入策テキスト（死亡負担ベースで選定）
 intervention_map = {
-    "人対車両×夜×市街地人口集中": "夜間歩行者検知強化\n（赤外線+カメラフュージョン、\n低速AEB拡張）",
-    "人対車両×夜×非市街地":       "無灯火・飛び出し対応\n（長距離LiDAR、\n側道横断予測モデル）",
-    "人対車両×夜×市街地その他":   "交差点横断予測精度向上\n（V2X連携、\n信号フェーズ連動AEB）",
-    "人対車両×昼×市街地人口集中": "低速域横断歩行者検知\n（駐車場・生活道路AEB、\n高齢歩行者速度推定）",
-    "車両相互×昼×非市街地":       "高速域追突・出会い頭\n（ACC精度向上、\nカーブ先見通しレーダー）",
-    "車両相互×夜×市街地人口集中": "夜間車線変更・追突\n（LCAS強化、\n後側方レーダー高精度化）",
+    "人対車両×夜×市街地人口集中": "夜間歩行者検知強化\n（赤外線+カメラフュージョン、\n横断速度予測モデル）",
+    "車両相互×昼×非市街地":       "高速域AEB精度向上\n（カーブ先見通しレーダー、\nACC制御改善）",
+    "人対車両×夜×市街地その他":   "交差点横断予測強化\n（V2X連携、\n信号フェーズ連動AEB）",
+    "車両相互×昼×市街地人口集中": "都市部追突・出会い頭対策\n（低速AEB範囲拡張、\n交差点センシング）",
+    "人対車両×夜×非市街地":       "郊外夜間歩行者対応\n（長距離LiDAR、\n側道横断予測）",
+    "人対車両×昼×市街地人口集中": "市街地歩行者保護\n（低速域横断検知、\n高齢歩行者速度推定）",
 }
 
+# 図: Step5 介入マッピング
+fig, axes = plt.subplots(1, 2, figsize=(18, 8))
+fig.suptitle("Step 5: 優先介入シナリオへの対応策マッピング\n（優先度 = 死亡負担による、ADASカバレッジは別途測定が必要）",
+             fontsize=13, fontweight="bold")
+
+# 左パネル: 件数×死亡率バブルチャート
+ax = axes[0]
+ax.set_title("(A) 件数 × 死亡率 マトリクス\n（バブルサイズ = B死亡件数）", fontsize=12)
+
+markers_map = {"昼": "o", "夜": "^"}
+for _, row in burden_sorted[burden_sorted["件数"] >= 30].iterrows():
+    col = colors_s.get(row["類型_l"], GRAY)
+    mk  = markers_map.get(row["昼夜_l"], "s")
+    sz  = max(30, min(700, row["B死亡件数"] * 6))
+    ax.scatter(row["件数"], row["B死亡率_pct"],
+               c=col, marker=mk, s=sz, alpha=0.75, edgecolors="white", linewidths=0.8)
+    ax.annotate(
+        row["scenario"].replace("×", "\n×"),
+        (row["件数"], row["B死亡率_pct"]),
+        fontsize=6.5, ha="center", va="bottom",
+        xytext=(0, 5), textcoords="offset points"
+    )
+
+ax.set_xlabel("事故件数（対数スケール）", fontsize=10)
+ax.set_ylabel("B死亡率 (%)", fontsize=10)
+ax.set_xscale("log")
+ax.grid(alpha=0.2)
+legend_e = [mpatches.Patch(color=colors_s[k], label=k) for k in colors_s] + \
+           [plt.scatter([], [], marker="o", color=GRAY, label="昼"),
+            plt.scatter([], [], marker="^", color=GRAY, label="夜")]
+ax.legend(handles=legend_e, fontsize=8, loc="upper right")
+
+# 右パネル: 介入テーブル
+ax2 = axes[1]
+ax2.axis("off")
+ax2.set_title("(B) 優先介入シナリオと推奨アクション\n（B死亡件数順）", fontsize=12)
+
 table_data = []
-for i, (_, row) in enumerate(gap_top.iterrows()):
+for i, (_, row) in enumerate(priority_top6.iterrows()):
     sc = row["scenario"]
     action = intervention_map.get(sc, "（要詳細分析）")
-    rank = f"#{i+1}"
     table_data.append([
-        rank,
+        f"#{i+1}",
         sc.replace("×", "\n×"),
         f"{row['B死亡件数']:.0f}件",
-        f"{row['差(sap-non)']:+.2f}%pt",
+        f"{row['B死亡率_pct']:.2f}%",
         action
     ])
 
-col_labels = ["優先", "シナリオ", "B死亡\n件数", "死亡率差\n(S-N)", "推奨アクション"]
+col_labels = ["優先", "シナリオ", "B死亡\n件数", "B死亡率", "推奨アクション\n（死亡負担ベース）"]
 table = ax2.table(
     cellText=table_data,
     colLabels=col_labels,
@@ -541,11 +509,9 @@ table = ax2.table(
 table.auto_set_font_size(False)
 table.set_fontsize(8)
 
-# ヘッダー色
 for j in range(len(col_labels)):
     table[(0, j)].set_facecolor(DARK)
     table[(0, j)].set_text_props(color="white", fontweight="bold")
-# 優先度別色
 priority_colors = ["#c0392b", "#e74c3c", "#e67e22", "#f39c12", "#27ae60", "#2980b9"]
 for i, color in enumerate(priority_colors):
     for j in range(len(col_labels)):
@@ -562,24 +528,24 @@ print("Step5図 保存完了")
 print("\n" + "="*60)
 print("=== 5ステップ分析 最終サマリー ===")
 print("="*60)
-print(f"\nRQ: 現行ADASがカバーできているシナリオと、まだ手が届いていないシナリオはどこか")
+print(f"\nRQ: どのシナリオに死亡負担が集中しているか（このデータで答えられる問い）")
 
-print("\n【発見①: 最重要介入空白シナリオ】")
-top3 = merged_sorted.head(3)
-for i, (_, row) in enumerate(top3.iterrows()):
+print("\n【発見: 死亡負担の集中シナリオ（B死亡件数順）】")
+for i, (_, row) in enumerate(priority_top6.iterrows()):
     print(f"  #{i+1} {row['scenario']}")
     print(f"     B死亡件数: {row['B死亡件数']:.0f}件 / B死亡率: {row['B死亡率_pct']:.2f}%")
-    print(f"     サポカー-非サポカー死亡率差: {row['差(sap-non)']:+.2f}%pt (p={row['p値']:.4f})")
 
-print("\n【発見②: ADASが軽微事故を抑制できているシナリオ（残存バイアス強）】")
-covered = merged_sorted[merged_sorted["差(sap-non)"] > 2.0].sort_values("差(sap-non)", ascending=False)
-for _, row in covered.head(3).iterrows():
-    print(f"  {row['scenario']}: 差 {row['差(sap-non)']:+.2f}%pt → AEB軽症抑制の証拠")
+print("\n【Step3 参考: サポカーと非サポカーの死亡率差（解釈に注意）】")
+for _, row in adas_df.sort_values("差(sap-non)", ascending=False).head(5).iterrows():
+    print(f"  {row['scenario']}: 差 {row['差(sap-non)']:+.2f}%pt (p={row['p値']:.3f})")
 
-print("\n【データの限界】")
-print("  ・横断面データのみ（因果推論不可、交絡残存）")
-print("  ・AEB作動ログ・走行距離データなし（曝露量補正不可）")
-print("  ・テレマティクスデータがあれば: AEB作動率/回避率の直接推定が可能")
+print("\n【このデータの限界】")
+print("  ・「防いだ事故」は統計に存在しない → ADASカバレッジは横断面データでは測定不可")
+print("  ・差が正 = 残存バイアス仮説と整合するが、交絡でも生じる")
+print("  ・差がゼロ = AEB不作動とも、AEBが完全に防いでいるとも読める")
+print("\n【今後の展望（実務提案）】")
+print("  ・AEB作動ログ × シナリオのクロス集計 → AEB作動率/回避率の直接測定が可能")
+print("  ・テレマティクスデータ + 事故統計のリンケージ → RQに正面から答えられる")
 
 # CSVエクスポート
 merged_sorted.to_csv(f"{OUT}/scenario_analysis.csv", index=False, encoding="utf-8-sig")

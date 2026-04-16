@@ -1,20 +1,25 @@
 # accident-analysis
 
-警察庁 交通事故統計オープンデータ（2024年版）を用いた分析プロジェクト。  
-サポカー（ADAS搭載車）関与事故の構造分析を通じて、現行ADASの介入空白ゾーンを特定する。
+警察庁 交通事故統計オープンデータ（2020・2024年版）を用いた分析プロジェクト。  
+「2030年交通死者半減」目標に対し、現行ADASの介入空白と施策別削減効果を定量的に分析する。
 
 ## ディレクトリ構成
 
 ```
 accident_analysis/       # 本プロジェクト（ここ）
 ├── analysis_final.py
+├── analyze_stagnant_scenario.py
+├── analyze_motorcycle.py
+├── retrofit_itarda.py
+├── simulate_retrofit.py
 ├── make_pdf.py
-├── main.py
 ├── pyproject.toml
 ├── README.md
 ├── data/                # 入力データ（CSV・コードブック）※ git管理外
-├── info/                # 参考資料（Qiita草稿・面接QA等）※ git管理外
-└── output/              # 生成図表・PDF・提案書 ※ git管理外
+│   ├── 2020/
+│   └── 2024/
+├── info/                # 参考資料（Qiita草稿・求人情報等）※ git管理外
+└── output/              # 生成図表・PDF ※ git管理外
 ```
 
 ## セットアップ
@@ -23,48 +28,60 @@ accident_analysis/       # 本プロジェクト（ここ）
 uv sync
 ```
 
-## スクリプト
+## スクリプト（主要）
 
 | ファイル | 内容 |
 |---------|------|
-| `analysis.py` | 探索的分析・図表生成（試行版） |
-| `analysis_final.py` | 本番分析・図表生成（fig1〜fig4） |
+| `analysis_final.py` | 本番分析・図表生成（fig1〜fig4、ロジスティック回帰含む） |
+| `analyze_stagnant_scenario.py` | 停滞シナリオ（夜間×人対車両×低速）のサポカー別致死率比較 |
+| `analyze_motorcycle.py` | 自動二輪ライダー死亡事故の傾向分析（2020 vs 2024） |
+| `retrofit_itarda.py` | ITARDA No.133実測値を用いたADAS削減効果試算・半減シナリオ |
+| `simulate_retrofit.py` | シナリオ別レトロフィット効果推計・図表生成 |
 | `make_pdf.py` | 分析結果をPDFに出力 |
 
 ## 実行手順
 
 ```bash
-# 図表生成
+# 本番図表生成
 uv run python analysis_final.py
+
+# 停滞シナリオ分析
+uv run python analyze_stagnant_scenario.py
+
+# ADAS削減試算
+uv run python retrofit_itarda.py
+
+# レトロフィット推計図表
+uv run python simulate_retrofit.py
 
 # PDF生成
 uv run python make_pdf.py
 ```
 
-出力先: `../output/`
+出力先: `output/`
 
 ## データ
 
 | ファイル | 説明 | 件数 |
 |---------|------|------|
-| `honhyo_2024.csv` | 本票（事故主記録） | 290,895件 |
-| `hojuhyo_2024.csv` | 補充票（車両・人員補足） | 59,963件 |
-| `kosokuhyo_2024.csv` | 高速票（高速道路事故） | 6,181件 |
+| `honhyo_2020.csv` | 本票 2020年 | 309,178件 |
+| `honhyo_2024.csv` | 本票 2024年 | 290,895件 |
 | `codebook_2024.xlsx` | コードブック（コード定義） | — |
-| `fileteigisyo_2024.xlsx` | ファイル定義書（列定義） | — |
 
 出典: [警察庁 交通事故統計オープンデータ](https://www.npa.go.jp/publications/statistics/koutsuu/opendata/index_opendata.html)
 
 ## 主要な発見
 
-- サポカーは**相手（B）の死亡率が非サポカーの1.76倍**（残存事故バイアスの影響）
-- **夜間×歩行者**が最大リスクシナリオ（死亡率 6.10% vs 非サポカー 4.34%）
-- **70代**サポカードライバーが加害の場合、相手死亡率が全年代最高
+- 2020→2024で死亡 -6.7%。「2030年半減」目標には大幅な遅れ（残り6年で1,206名削減が必要）
+- 削減が進む「高速×郊外×車両単独」と、停滞する「夜間×市街地×低速×歩行者」の明暗が鮮明
+- 死亡事故加害車両（四輪）の **91.3%** は非サポカー（2024年）
+- ITARDA No.133実測値ベースでは、ADAS100%普及でも削減は**30%止まり**——普及率ではなく効果率の壁が上限を決める
+- 「死亡率（死亡/事故件数）」はAEB普及世界では指標として成立しない構造的問題がある
 
-詳細: `../output/提案書.md` および `../output/分析提案書_ADAS.pdf`
+参考文献: [ITARDA インフォメーション No.133](https://www.itarda.or.jp/contents/8685/info133.pdf)
 
 ## 環境
 
 - Python 3.13
-- pandas 3.0 / matplotlib 3.10 / reportlab 4.4
+- pandas / matplotlib / statsmodels / numpy
 - パッケージ管理: [uv](https://docs.astral.sh/uv/)

@@ -18,8 +18,8 @@ plt.rcParams["font.family"] = "Noto Sans JP"
 plt.rcParams["axes.unicode_minus"] = False
 
 print("データ読み込み中...")
-honhyo = pd.read_csv("data/honhyo_2024.csv", encoding="shift_jis")
-hojuhyo = pd.read_csv("data/hojuhyo_2024.csv", encoding="shift_jis")
+honhyo = pd.read_csv("data/2024/honhyo_2024.csv", encoding="shift_jis")
+hojuhyo = pd.read_csv("data/2024/hojuhyo_2024.csv", encoding="shift_jis")
 print(f"本票: {len(honhyo):,}件, 補充票: {len(hojuhyo):,}件")
 
 # ===== コードマッピング =====
